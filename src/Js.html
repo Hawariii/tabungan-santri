@@ -1,0 +1,64 @@
+<script>
+  const $ = (id) => document.getElementById(id);
+  const TOKEN_KEY = 'ts_token';
+
+  // sessionStorage: token hilang saat tab ditutup. Bisa gagal di mode privat, jadi dibungkus try/catch.
+  const store = {
+    get() { try { return sessionStorage.getItem(TOKEN_KEY); } catch (e) { return null; } },
+    set(v) { try { sessionStorage.setItem(TOKEN_KEY, v); } catch (e) {} },
+    clear() { try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+  };
+  let token = store.get();
+
+  /** Panggil fungsi server, hasil selalu {ok, data|error}. */
+  function api(fn, ...args) {
+    return new Promise((resolve) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(() => resolve({ ok: false, error: 'Tidak dapat terhubung ke server.' }))[fn](...args);
+    });
+  }
+
+  function show(view) {
+    $('loading').hidden = true;
+    $('view-login').hidden = view !== 'login';
+    $('view-app').hidden = view !== 'app';
+  }
+
+  function showApp(user) {
+    $('user-nama').textContent = user.nama;
+    $('user-role').textContent = user.role;
+    $('dashboard').dataset.role = user.role;
+    $('dashboard').textContent = 'Dashboard ' + user.role + ' (fitur menyusul).';
+    show('app');
+  }
+
+  $('form-login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('btn-login');
+    $('login-error').textContent = '';
+    btn.disabled = true;
+    const res = await api('apiLogin', $('username').value, $('password').value);
+    btn.disabled = false;
+    $('password').value = '';
+    if (!res.ok) { $('login-error').textContent = res.error; return; }
+    token = res.data.token;
+    store.set(token);
+    showApp(res.data.user);
+  });
+
+  $('btn-logout').addEventListener('click', async () => {
+    await api('apiLogout', token);
+    token = null;
+    store.clear();
+    show('login');
+  });
+
+  (async function init() {
+    if (!token) return show('login');
+    const res = await api('apiMe', token);
+    if (res.ok) return showApp(res.data);
+    store.clear();
+    show('login');
+  })();
+</script>
